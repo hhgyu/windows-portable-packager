@@ -11,7 +11,7 @@ All information such as app name, version, and architecture is read from the `.k
 When used with electron-builder, settings like `productName`, `version`, and target architecture are automatically retrieved from the electron-builder configuration.
 
 - **First run:** Extracts embedded data from exe to `%APPDATA%\<productName>\app\<version>\` → Verifies hashes → Launches app.
-- **Re-run:** Checks installation directory → Quickly verifies exe hash → Launches immediately.
+- **Re-run:** Compares the embedded manifest with the installed one (if anything differs, even with the same version, rewrites only the changed files) → Verifies every file hash (or only file sizes and the exe hash when built with `quickVerify`) → Launches immediately.
 - **Update:** New exe version distributed → Replaces automatically on next run → Deletes old versions.
 
 ### Single EXE Build Pipeline
@@ -72,6 +72,7 @@ Optional `portablePackager` config:
 | `splash` | Splash image path (png/jpg/gif/apng) | — |
 | `splashMinDuration` | Minimum splash visible time in ms. `0` (or omitted) closes immediately when the child app spawns. | `0` |
 | `compression` | Compression format: `zstd`, `gzip`, `xz` | `zstd` |
+| `quickVerify` | On re-run, check only file sizes and the exe hash instead of hashing every file. Faster cold start, but misses same-size corruption of non-exe files (`verify` still checks everything). | `false` |
 | `level` | Compression level (zstd: 1–19, gzip: 1–9, xz: 1–9, 0=default) | `0` |
 
 ## Usage — manual build
@@ -116,6 +117,7 @@ set GOARCH=amd64 && go build -ldflags="-s -w" -o dist/MyApp-1.0.0-amd64.exe .
 | `-compression <fmt>` | Compression format: zstd, gzip, xz (Default: zstd) |
 | `-level <n>` | Compression level (zstd: 1–19, gzip: 1–9, xz: 1–9, 0=default) |
 | `-splash-min-duration <ms>` | Minimum splash visible time in ms (Default: 0 = close immediately) |
+| `-quick-verify` | On re-run, check only file sizes and the exe hash instead of hashing every file |
 
 ### Run Options
 | Option | Description |

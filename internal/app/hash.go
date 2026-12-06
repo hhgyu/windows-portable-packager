@@ -19,6 +19,7 @@ type Manifest struct {
 	Splash            string               `json:"splash,omitempty"`
 	SplashMinMs       int                  `json:"splashMinMs,omitempty"`
 	LenientLockDetect bool                 `json:"lenientLockDetect,omitempty"`
+	QuickVerify       bool                 `json:"quickVerify,omitempty"`
 	Timestamp         string               `json:"timestamp"`
 	Files             map[string]FileEntry `json:"files"`
 }
@@ -130,6 +131,27 @@ func (m *Manifest) VerifySingle(rootDir, relPath string) (bool, error) {
 	return verifyEntry(rootDir, relPath, entry)
 }
 
+// VerifyForLaunch checks the installed files before launching. By default it
+// hashes every file; with QuickVerify set it only checks sizes and hashes the
+// exe, trading detection of same-size corruption for a faster cold start.
+func (m *Manifest) VerifyForLaunch(rootDir string) (bool, error) {
+	if m.QuickVerify {
+		return m.verifyQuick(rootDir)
+	}
+	mismatches, err := m.Verify(rootDir)
+	return err == nil && len(mismatches) == 0, err
+}
+
+func (m *Manifest) verifyQuick(rootDir string) (bool, error) {
+	for rel, entry := range m.Files {
+		info, err := os.Stat(filepath.Join(rootDir, filepath.FromSlash(rel)))
+		if err != nil || info.Size() != entry.Size {
+			return false, nil
+		}
+	}
+	return m.VerifySingle(rootDir, m.Exe)
+}
+
 // EqualForInstall reports whether two manifests describe the same installable
 // payload. It compares every field that affects what lands on disk or how the
 // launcher behaves, but ignores cosmetic metadata that legitimately changes
@@ -155,7 +177,8 @@ func (m *Manifest) EqualForInstall(other *Manifest) bool {
 		m.Exe != other.Exe ||
 		m.Splash != other.Splash ||
 		m.SplashMinMs != other.SplashMinMs ||
-		m.LenientLockDetect != other.LenientLockDetect {
+		m.LenientLockDetect != other.LenientLockDetect ||
+		m.QuickVerify != other.QuickVerify {
 		return false
 	}
 	if len(m.Files) != len(other.Files) {

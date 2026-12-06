@@ -57,8 +57,8 @@ func runFromEmbedded(exeOverride string, splash *SplashWindow) error {
 		if !manifest.EqualForInstall(installedManifest) {
 			LogVerbose(T(MsgInstalledContentChanged))
 		} else {
-			mismatches, verifyErr := manifest.Verify(config.VersionDir)
-			if verifyErr == nil && len(mismatches) == 0 {
+			ok, verifyErr := manifest.VerifyForLaunch(config.VersionDir)
+			if verifyErr == nil && ok {
 				LogVerbose(T(MsgAlreadyInstalled))
 				CleanOldVersions(config, []string{manifest.Version})
 				err := launch(filepath.Join(config.VersionDir, exeName))
@@ -122,8 +122,8 @@ func runFromFile(pkgPath, exeOverride string, splash *SplashWindow) error {
 		if !manifest.EqualForInstall(installedManifest) {
 			LogVerbose(T(MsgInstalledContentChanged))
 		} else {
-			mismatches, verifyErr := manifest.Verify(config.VersionDir)
-			if verifyErr == nil && len(mismatches) == 0 {
+			ok, verifyErr := manifest.VerifyForLaunch(config.VersionDir)
+			if verifyErr == nil && ok {
 				LogVerbose(T(MsgAlreadyInstalled))
 				CleanOldVersions(config, []string{manifest.Version})
 				err := launch(filepath.Join(config.VersionDir, exeName))

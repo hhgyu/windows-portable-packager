@@ -111,6 +111,18 @@ describe("resolveConfig", () => {
       expect(resolveConfig(pkgPath).lenientLockDetect).toBe(false);
     }
   });
+
+  test("quickVerify는 true일 때만 true", () => {
+    const cases = [[true, true], [undefined, false], [false, false], ["true", false], [1, false]];
+    for (const [v, want] of cases) {
+      const pkgPath = makePkgJson(tmpDir, {
+        name: "my-app",
+        version: "1.0.0",
+        portablePackager: v === undefined ? {} : { quickVerify: v },
+      });
+      expect(resolveConfig(pkgPath).quickVerify).toBe(want);
+    }
+  });
 });
 
 describe("resolveBin", () => {
@@ -220,6 +232,7 @@ describe("runHook", () => {
     expect(execCalls[0].args).toContain("MyApp");
     expect(execCalls[0].args).toContain("2.0.0");
     expect(execCalls[0].args).not.toContain("-lenient-lock-detect");
+    expect(execCalls[0].args).not.toContain("-quick-verify");
     expect(execGoCalls).toHaveLength(1);
   });
 
@@ -245,6 +258,30 @@ describe("runHook", () => {
     });
 
     expect(execCalls[0].args).toContain("-lenient-lock-detect");
+  });
+
+  test("quickVerify=true이면 -quick-verify 플래그 전달", async () => {
+    const outDir = path.join(tmpDir, "out");
+    makeUnpacked(outDir, "MyApp.exe");
+    const packagerDir = makePackagerDir(tmpDir);
+    const pkgJsonPath = makePkgJson(tmpDir, {
+      name: "my-app",
+      version: "1.0.0",
+      build: { productName: "MyApp" },
+      portablePackager: { quickVerify: true },
+    });
+
+    const execCalls = [];
+
+    await runHook({ outDir }, {
+      pkgJsonPath,
+      packagerDir,
+      exec: (bin, args) => execCalls.push({ bin, args }),
+      execGo: () => {},
+      generateSysoFn: () => {},
+    });
+
+    expect(execCalls[0].args).toContain("-quick-verify");
   });
 
   test("exec 실패 시 skipped 반환 + embedPath 복원", async () => {

@@ -193,6 +193,25 @@ func TestPackOmitsLenientLockDetectByDefault(t *testing.T) {
 	}
 }
 
+func TestPackPropagatesQuickVerify(t *testing.T) {
+	srcDir := t.TempDir()
+	createMockAppDir(t, srcDir)
+	outputPath := filepath.Join(t.TempDir(), "test.kbpkg")
+
+	if err := Pack(srcDir, outputPath, "TestApp", "1.0.0", "amd64", "KeyBridge.exe", "",
+		PackOptions{QuickVerify: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	manifest, err := ReadPackageManifest(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !manifest.QuickVerify {
+		t.Fatal("QuickVerify=true did not propagate into manifest")
+	}
+}
+
 func TestPackZstdSmallerThanGzip(t *testing.T) {
 	srcDir := t.TempDir()
 	for i := 0; i < 10; i++ {

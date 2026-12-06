@@ -157,6 +157,59 @@ func TestManifestVerify(t *testing.T) {
 	}
 }
 
+func TestManifestQuickVerify(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(dir string)
+		want   bool
+	}{
+		{"intact", func(string) {}, true},
+		{"missing file", func(dir string) { os.Remove(filepath.Join(dir, "res", "app.asar")) }, false},
+		{"size changed", func(dir string) { writeTestFile(t, dir, "res/app.asar", "asar-longer") }, false},
+		{"exe tampered same size", func(dir string) { writeTestFile(t, dir, "app.exe", "EXE") }, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTestFile(t, dir, "app.exe", "exe")
+			writeTestFile(t, dir, "res/app.asar", "asar")
+			manifest, err := GenerateManifest(dir, "TestApp", "1.0.0", "amd64", "app.exe", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			tc.mutate(dir)
+
+			ok, err := manifest.verifyQuick(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok != tc.want {
+				t.Errorf("verifyQuick = %v, want %v", ok, tc.want)
+			}
+		})
+	}
+}
+
+func TestVerifyForLaunchModes(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "app.exe", "exe")
+	writeTestFile(t, dir, "res/app.asar", "asar")
+	manifest, err := GenerateManifest(dir, "TestApp", "1.0.0", "amd64", "app.exe", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, "res/app.asar", "ASAR")
+
+	if ok, _ := manifest.VerifyForLaunch(dir); ok {
+		t.Error("default (full) mode must detect same-size corruption")
+	}
+	manifest.QuickVerify = true
+	if ok, err := manifest.VerifyForLaunch(dir); err != nil || !ok {
+		t.Errorf("quick mode should accept same-size non-exe change, got ok=%v err=%v", ok, err)
+	}
+}
+
 func TestManifestVerifyDetectsTamper(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, dir, "a.txt", "original")
@@ -315,6 +368,15 @@ func TestEqualForInstallDetectsLenientLockDetectChange(t *testing.T) {
 	b.LenientLockDetect = true
 	if a.EqualForInstall(b) {
 		t.Fatal("changed LenientLockDetect must break equality so the new mode takes effect")
+	}
+}
+
+func TestEqualForInstallDetectsQuickVerifyChange(t *testing.T) {
+	a := baseManifest()
+	b := baseManifest()
+	b.QuickVerify = true
+	if a.EqualForInstall(b) {
+		t.Fatal("changed QuickVerify must break equality so the new mode takes effect")
 	}
 }
 

@@ -11,7 +11,7 @@ Electron의 기본 portable 빌드는 **실행할 때마다** 압축을 해제�
 electron-builder와 함께 사용할 때는 `productName`, `version`, 빌드 타겟 아키텍처 등 모든 설정이 자동으로 electron-builder 설정에서 읽어옵니다.
 
 - **첫 실행:** exe 내 embed 데이터 → `%APPDATA%\<productName>\app\<version>\` 에 압축 해제 → 해시 검증 → 실행
-- **재실행:** 설치 디렉토리 확인 → exe 해시만 빠르게 검증 → 즉시 실행
+- **재실행:** exe에 든 manifest와 설치된 manifest 비교 (버전이 같아도 다른 파일이 있으면 바뀐 파일만 다시 씀) → 모든 파일 해시 검증 (`quickVerify`로 빌드하면 파일 크기와 exe 해시만 확인) → 즉시 실행
 - **업데이트:** 새 버전 exe 배포 → 다음 실행 때 자동 교체 → 이전 버전 자동 삭제
 
 ### 단일 exe 빌드 파이프라인
@@ -72,6 +72,7 @@ npx windows-portable-packager init
 | `splash` | 스플래시 이미지 경로 (png/jpg/gif/apng) | — |
 | `splashMinDuration` | 스플래시 최소 표시 시간 (ms). `0`이거나 미지정이면 자식 앱 실행 즉시 닫힘. | `0` |
 | `compression` | 압축 포맷: `zstd`, `gzip`, `xz` | `zstd` |
+| `quickVerify` | 재실행 시 모든 파일을 해시하지 않고 파일 크기와 exe 해시만 확인. 캐시가 빈 첫 실행이 빨라지지만, exe 외 파일이 같은 크기로 깨진 경우는 못 잡음 (`verify` 명령은 항상 전체 검사). | `false` |
 | `level` | 압축 레벨 (zstd: 1–19, gzip: 1–9, xz: 1–9, 0=기본값) | `0` |
 
 ## 사용법 — 수동 빌드
@@ -116,6 +117,7 @@ set GOARCH=amd64 && go build -ldflags="-s -w" -o dist/MyApp-1.0.0-amd64.exe .
 | `-compression <fmt>` | 압축 포맷: zstd, gzip, xz (기본: zstd) |
 | `-level <n>` | 압축 레벨 (zstd: 1–19, gzip: 1–9, xz: 1–9, 0=기본값) |
 | `-splash-min-duration <ms>` | 스플래시 최소 표시 시간 (ms). 기본 `0` = 즉시 닫힘 |
+| `-quick-verify` | 재실행 시 모든 파일 해시 대신 파일 크기와 exe 해시만 확인 |
 
 ### Run 옵션
 | 옵션 | 설명 |

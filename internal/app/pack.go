@@ -28,6 +28,7 @@ type PackOptions struct {
 	Level             int
 	SplashMinMs       int
 	LenientLockDetect bool
+	QuickVerify       bool
 }
 
 const SplashName = "_splash"
@@ -64,6 +65,7 @@ func Pack(srcDir, outputPath, appName, version, arch, exeName, splashPath string
 		manifest.SplashMinMs = opt.SplashMinMs
 	}
 	manifest.LenientLockDetect = opt.LenientLockDetect
+	manifest.QuickVerify = opt.QuickVerify
 
 	fmt.Printf("Packaging %d files (%s %s, arch %s)...\n", len(manifest.Files), appName, version, arch)
 
