@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -90,27 +91,65 @@ func readManifestFromReader(r io.Reader) (*Manifest, error) {
 	return &m, nil
 }
 
+var errIncrementalVerify = errors.New("incremental update failed verification")
+
 func Unpack(pkgPath, versionDir string) (*Manifest, error) {
-	f, err := os.Open(pkgPath)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return unpackFromReader(f, versionDir)
+	return unpackWithFallback(func() (io.ReadCloser, error) { return os.Open(pkgPath) }, versionDir)
 }
 
 func UnpackEmbedded(versionDir string) (*Manifest, error) {
-	return unpackFromReader(bytes.NewReader(embeddedPackage), versionDir)
+	return unpackWithFallback(func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(embeddedPackage)), nil
+	}, versionDir)
 }
 
-func unpackFromReader(r io.Reader, versionDir string) (*Manifest, error) {
+// unpackWithFallback rewrites only changed files when a previous install of
+// the same version exists, and falls back to a clean extraction if the
+// result does not verify.
+func unpackWithFallback(open func() (io.ReadCloser, error), versionDir string) (*Manifest, error) {
+	if installed, err := LoadManifest(filepath.Join(versionDir, ManifestName)); err == nil {
+		m, err := unpackOnce(open, versionDir, installed)
+		if !errors.Is(err, errIncrementalVerify) {
+			return m, err
+		}
+		LogVerbose(fmt.Sprintf("%v, re-extracting everything", err))
+	}
+	return unpackOnce(open, versionDir, nil)
+}
+
+func unpackOnce(open func() (io.ReadCloser, error), versionDir string, installed *Manifest) (*Manifest, error) {
+	r, err := open()
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return unpackFromReader(r, versionDir, installed)
+}
+
+// unchangedOnDisk reports whether rel can be skipped: the installed manifest
+// records the same hash and size as the new one and the file still has that size.
+func unchangedOnDisk(versionDir, rel string, installed, manifest *Manifest) bool {
+	if installed == nil || manifest == nil {
+		return false
+	}
+	newEntry, ok := manifest.Files[rel]
+	if !ok || installed.Files[rel] != newEntry {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(versionDir, filepath.FromSlash(rel)))
+	return err == nil && info.Size() == newEntry.Size
+}
+
+func unpackFromReader(r io.Reader, versionDir string, installed *Manifest) (*Manifest, error) {
 	if _, err := os.Stat(versionDir); err == nil {
 		if err := waitForVersionDirUnlocked(versionDir); err != nil {
 			return nil, err
 		}
-		fmt.Printf("Removing previous installation: %s\n", versionDir)
-		if err := os.RemoveAll(versionDir); err != nil {
-			return nil, fmt.Errorf("remove previous: %w", err)
+		if installed == nil {
+			fmt.Printf("Removing previous installation: %s\n", versionDir)
+			if err := os.RemoveAll(versionDir); err != nil {
+				return nil, fmt.Errorf("remove previous: %w", err)
+			}
 		}
 	}
 
@@ -127,7 +166,7 @@ func unpackFromReader(r io.Reader, versionDir string) (*Manifest, error) {
 	tr := tar.NewReader(dr)
 
 	var manifest *Manifest
-	fileCount := 0
+	fileCount, skipped := 0, 0
 
 	for {
 		header, err := tr.Next()
@@ -165,6 +204,10 @@ func unpackFromReader(r io.Reader, versionDir string) (*Manifest, error) {
 				return nil, fmt.Errorf("mkdir %s: %w", header.Name, err)
 			}
 		case tar.TypeReg:
+			if unchangedOnDisk(versionDir, header.Name, installed, manifest) {
+				skipped++
+				continue
+			}
 			if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
 				return nil, err
 			}
@@ -196,23 +239,32 @@ func unpackFromReader(r io.Reader, versionDir string) (*Manifest, error) {
 		return nil, fmt.Errorf("package missing %s", ManifestName)
 	}
 
+	if installed != nil {
+		for rel := range installed.Files {
+			if _, ok := manifest.Files[rel]; !ok {
+				os.Remove(filepath.Join(versionDir, filepath.FromSlash(rel)))
+			}
+		}
+	}
+
 	if err := manifest.Save(filepath.Join(versionDir, ManifestName)); err != nil {
 		os.RemoveAll(versionDir)
 		return nil, fmt.Errorf("save manifest: %w", err)
 	}
 
 	mismatches, err := manifest.Verify(versionDir)
+	if err == nil && len(mismatches) > 0 {
+		err = fmt.Errorf("hash mismatch for %d file(s): %s", len(mismatches), strings.Join(mismatches[:min(len(mismatches), 5)], ", "))
+	}
 	if err != nil {
 		os.RemoveAll(versionDir)
+		if installed != nil {
+			return nil, fmt.Errorf("%w: %v", errIncrementalVerify, err)
+		}
 		return nil, fmt.Errorf("verification error: %w", err)
 	}
 
-	if len(mismatches) > 0 {
-		os.RemoveAll(versionDir)
-		return nil, fmt.Errorf("hash mismatch for %d file(s): %s", len(mismatches), strings.Join(mismatches[:min(len(mismatches), 5)], ", "))
-	}
-
-	fmt.Printf("Extracted %d files, all hashes verified\n", fileCount)
+	fmt.Printf("Extracted %d files (%d unchanged), all hashes verified\n", fileCount, skipped)
 	return manifest, nil
 }
 

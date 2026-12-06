@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestUnpackBasic(t *testing.T) {
@@ -100,8 +101,6 @@ func TestUnpackRejectsTamperedPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-
-
 	versionDir := filepath.Join(t.TempDir(), "app", "1.0.0")
 	manifest, err := Unpack(outputPath, versionDir)
 	if err != nil {
@@ -116,6 +115,69 @@ func TestUnpackRejectsTamperedPackage(t *testing.T) {
 	}
 	if len(mismatches) == 0 {
 		t.Fatal("tampered file should be detected")
+	}
+}
+
+func TestUnpackSameVersionRewritesOnlyChangedFiles(t *testing.T) {
+	srcDir := t.TempDir()
+	createMockAppDir(t, srcDir)
+	writeTestFile(t, srcDir, "obsolete.dat", "old only")
+	oldPkg := filepath.Join(t.TempDir(), "old.kbpkg")
+	if err := Pack(srcDir, oldPkg, "KeyBridge", "1.0.0", "amd64", "KeyBridge.exe", ""); err != nil {
+		t.Fatal(err)
+	}
+	versionDir := filepath.Join(t.TempDir(), "app", "1.0.0")
+	if _, err := Unpack(oldPkg, versionDir); err != nil {
+		t.Fatal(err)
+	}
+
+	untouched := filepath.Join(versionDir, "locales", "en-US.pak")
+	past := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(untouched, past, past); err != nil {
+		t.Fatal(err)
+	}
+
+	writeTestFile(t, srcDir, "resources/app.asar", "asar archive data v2")
+	os.Remove(filepath.Join(srcDir, "obsolete.dat"))
+	newPkg := filepath.Join(t.TempDir(), "new.kbpkg")
+	if err := Pack(srcDir, newPkg, "KeyBridge", "1.0.0", "amd64", "KeyBridge.exe", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Unpack(newPkg, versionDir); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(versionDir, "resources", "app.asar"))
+	if err != nil || string(got) != "asar archive data v2" {
+		t.Fatalf("changed file not rewritten: %q %v", got, err)
+	}
+	if info, err := os.Stat(untouched); err != nil || !info.ModTime().Equal(past) {
+		t.Errorf("unchanged file was rewritten (mtime %v)", info.ModTime())
+	}
+	if _, err := os.Stat(filepath.Join(versionDir, "obsolete.dat")); !os.IsNotExist(err) {
+		t.Errorf("file dropped from the package should be removed, stat err = %v", err)
+	}
+}
+
+func TestUnpackSameVersionFallsBackOnSameSizeCorruption(t *testing.T) {
+	srcDir := t.TempDir()
+	createMockAppDir(t, srcDir)
+	pkg := filepath.Join(t.TempDir(), "test.kbpkg")
+	if err := Pack(srcDir, pkg, "KeyBridge", "1.0.0", "amd64", "KeyBridge.exe", ""); err != nil {
+		t.Fatal(err)
+	}
+	versionDir := filepath.Join(t.TempDir(), "app", "1.0.0")
+	if _, err := Unpack(pkg, versionDir); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, versionDir, "locales/en-US.pak", "LOCALE PACK")
+
+	manifest, err := Unpack(pkg, versionDir)
+	if err != nil {
+		t.Fatalf("fallback to full extraction failed: %v", err)
+	}
+	if mismatches, err := manifest.Verify(versionDir); err != nil || len(mismatches) != 0 {
+		t.Fatalf("after fallback: mismatches=%v err=%v", mismatches, err)
 	}
 }
 
